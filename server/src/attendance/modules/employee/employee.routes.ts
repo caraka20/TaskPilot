@@ -60,16 +60,31 @@ async function ensureTaskOccurrences(userId: string, taskDate: Date) {
   }
 }
 
+const workEntryInclude = {
+  items: { include: { product: true } },
+} satisfies Prisma.WorkEntryInclude;
+
+async function findCurrentWorkEntry(userId: string, workDate: Date) {
+  const activeEntry = await prisma.workEntry.findFirst({
+    where: { userId, status: "IN_PROGRESS" },
+    include: workEntryInclude,
+    orderBy: [{ workDate: "asc" }, { clockIn: "asc" }],
+  });
+  if (activeEntry) return activeEntry;
+
+  return prisma.workEntry.findUnique({
+    where: { userId_workDate: { userId, workDate } },
+    include: workEntryInclude,
+  });
+}
+
 router.get(
   "/dashboard/me",
   asyncRoute(async (request, response) => {
     const workDate = today();
     await ensureTaskOccurrences(request.auth!.sub, workDate);
     const [workEntry, notes, payroll, tasks, dailyRate] = await Promise.all([
-      prisma.workEntry.findUnique({
-        where: { userId_workDate: { userId: request.auth!.sub, workDate } },
-        include: { items: { include: { product: true } } },
-      }),
+      findCurrentWorkEntry(request.auth!.sub, workDate),
       prisma.dashboardNote.findMany({
         where: { userId: request.auth!.sub, isActive: true },
         orderBy: { updatedAt: "desc" },
@@ -89,12 +104,7 @@ router.get(
 router.get(
   "/work-entries/today",
   asyncRoute(async (request, response) => {
-    const entry = await prisma.workEntry.findUnique({
-      where: {
-        userId_workDate: { userId: request.auth!.sub, workDate: today() },
-      },
-      include: { items: { include: { product: true } } },
-    });
+    const entry = await findCurrentWorkEntry(request.auth!.sub, today());
     response.json({ entry: serialize(entry) });
   }),
 );
@@ -122,6 +132,22 @@ router.post(
       .parse(request.body);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: request.auth!.sub } });
     const workDate = today();
+    const activeEntry = await prisma.workEntry.findFirst({
+      where: { userId: user.id, status: "IN_PROGRESS" },
+      orderBy: [{ workDate: "asc" }, { clockIn: "asc" }],
+    });
+    if (activeEntry) {
+      throw new AppError(
+        409,
+        `Selesaikan pekerjaan yang dimulai pada ${toDateString(activeEntry.workDate)} sebelum memulai pekerjaan baru.`,
+      );
+    }
+    const existingEntry = await prisma.workEntry.findUnique({
+      where: { userId_workDate: { userId: user.id, workDate } },
+    });
+    if (existingEntry) {
+      throw new AppError(409, "Absensi untuk hari ini sudah tercatat.");
+    }
     const dailyRate =
       input.mode === WorkMode.DAILY
         ? await getDailyRate(prisma, user.id, workDate)
@@ -159,11 +185,8 @@ router.patch(
     const oldEntry = await prisma.workEntry.findUniqueOrThrow({
       where: { id: routeParam(request, "id") },
     });
-    if (
-      oldEntry.userId !== request.auth!.sub ||
-      toDateString(oldEntry.workDate) !== todayString()
-    ) {
-      throw new AppError(403, "User hanya dapat mengubah absensi hari ini.");
+    if (oldEntry.userId !== request.auth!.sub) {
+      throw new AppError(403, "Absensi ini bukan milik akunmu.");
     }
     if (oldEntry.status !== "IN_PROGRESS") {
       throw new AppError(409, "Absensi sudah dikirim untuk diperiksa admin.");
@@ -240,7 +263,9 @@ router.patch(
 router.get(
   "/products",
   asyncRoute(async (request, response) => {
-    const workDate = today();
+    const workDate = request.query.date
+      ? dateOnly(String(request.query.date))
+      : today();
     const products = await prisma.product.findMany({
       where: { isActive: true, deletedAt: null },
       orderBy: { name: "asc" },

@@ -23,6 +23,15 @@ function dateTimeInput(value: string | null | undefined) {
   return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
 }
 
+function hasManualAmount(entry: WorkEntry | null | undefined) {
+  if (!entry) return false;
+  const calculated =
+    entry.mode === "DAILY"
+      ? Number(entry.dailyRateSnapshot ?? 0)
+      : entry.items.reduce((total, item) => total + Number(item.subtotal), 0);
+  return Math.abs(Number(entry.finalAmount) - calculated) > 0.001;
+}
+
 export type WorkEntryPayload = {
   userId?: string;
   workDate: string;
@@ -51,7 +60,7 @@ export function WorkEntryForm({
   onCancel: () => void;
 }) {
   const [mode, setMode] = useState<WorkMode>(initial?.mode ?? "DAILY");
-  const [manualAmount, setManualAmount] = useState(false);
+  const [manualAmount, setManualAmount] = useState(() => hasManualAmount(initial));
   const [selectedUserId, setSelectedUserId] = useState(initial?.userId ?? "");
   const [workDate, setWorkDate] = useState(initial?.workDate.slice(0, 10) ?? todayInput());
   const [loading, setLoading] = useState(false);
@@ -88,10 +97,10 @@ export function WorkEntryForm({
         clockOut: form.get("clockOut") ? new Date(String(form.get("clockOut"))).toISOString() : null,
         note: String(form.get("note") ?? ""),
         items,
-        ...(mode === "PIECEWORK" && manualAmount && form.get("finalAmount")
+        ...(manualAmount && form.get("finalAmount")
           ? { finalAmount: String(form.get("finalAmount")) }
           : {}),
-        ...(mode === "PIECEWORK" ? { manualAmount } : {}),
+        manualAmount,
         status: String(form.get("status")) as WorkStatus,
         reason: String(form.get("reason")),
       });
@@ -140,7 +149,7 @@ export function WorkEntryForm({
               key={value}
               onClick={() => {
                 setMode(value);
-                if (value === "PIECEWORK") setManualAmount(false);
+                setManualAmount(false);
               }}
               type="button"
             >
@@ -159,7 +168,7 @@ export function WorkEntryForm({
         <div className="rounded-2xl border border-slate-200">
           <div className="border-b border-slate-100 px-4 py-3"><p className="text-xs font-extrabold">Hasil produksi</p><p className="mt-1 text-[11px] text-slate-400">Boleh memasukkan beberapa produk sekaligus.</p></div>
           <div className="grid gap-3 p-4 sm:grid-cols-2">
-            {products.filter((product) => product.isActive).map((product) => (
+            {products.filter((product) => product.isActive || product.id in initialQuantity).map((product) => (
               <Field key={product.id} label={product.name} hint={`${currency.format(Number(product.baseRate))}/${product.unit} (tarif dasar)`}>
                 <Input defaultValue={initialQuantity[product.id] ?? ""} min="0" name={`product_${product.id}`} placeholder="0" type="number" />
               </Field>
@@ -205,9 +214,20 @@ export function WorkEntryForm({
                 : "border-amber-200 bg-amber-50/80 dark:border-amber-500/25 dark:bg-amber-500/10"
             }`}
           >
-            <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-              Nominal Harian otomatis
-            </p>
+            <div className="flex items-start justify-between gap-4">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Nominal Harian otomatis
+              </p>
+              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-[11px] font-bold text-sky-900 dark:text-sky-200">
+                <input
+                  checked={manualAmount}
+                  className="h-4 w-4 rounded border-sky-300 accent-sky-600"
+                  onChange={(event) => setManualAmount(event.target.checked)}
+                  type="checkbox"
+                />
+                Nominal manual
+              </label>
+            </div>
             <p className="mt-2 text-2xl font-black tracking-tight text-[#12335d] dark:text-sky-200">
               {currency.format(automaticDailyRate)}
             </p>
@@ -219,12 +239,20 @@ export function WorkEntryForm({
                 Atur tarif Harian user terlebih dahulu agar absensi tidak bernilai Rp0.
               </p>
             ) : null}
+            {manualAmount ? (
+              <div className="mt-4">
+                <Field label="Nominal akhir manual" hint="Isi nilai Harian hasil koreksi owner.">
+                  <Input defaultValue={initial?.finalAmount ?? ""} min="0" name="finalAmount" placeholder="Masukkan nominal" required type="number" />
+                </Field>
+              </div>
+            ) : null}
           </div>
         )}
         <Field label="Status">
           <Select defaultValue={initial?.status === "IN_PROGRESS" ? "PENDING" : initial?.status ?? "PENDING"} name="status">
             <option value="PENDING">Menunggu pemeriksaan</option>
             <option value="APPROVED">Disetujui</option>
+            <option value="REJECTED">Ditolak</option>
           </Select>
         </Field>
       </div>

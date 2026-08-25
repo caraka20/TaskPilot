@@ -10,6 +10,7 @@ import {
   Clock3,
   MessageSquareText,
   PackageOpen,
+  PencilLine,
   UsersRound,
 } from "lucide-react";
 import { api } from "@attendance/lib/api";
@@ -22,7 +23,7 @@ import {
   workModeLabel,
   workStatusLabel,
 } from "@attendance/lib/format";
-import type { CalendarData, Role, TaskOccurrence, User, WorkEntry } from "@attendance/types/api";
+import type { CalendarData, Product, Role, TaskOccurrence, User, WorkEntry } from "@attendance/types/api";
 import { Badge } from "@attendance/components/ui/badge";
 import { Button } from "@attendance/components/ui/button";
 import { Card } from "@attendance/components/ui/card";
@@ -30,6 +31,8 @@ import { Alert, EmptyState } from "@attendance/components/ui/feedback";
 import { Select } from "@attendance/components/ui/form";
 import { Modal } from "@attendance/components/ui/modal";
 import { Page, PageHeader } from "@attendance/components/ui/page";
+import { useFeedback } from "@attendance/components/ui/feedback-provider";
+import { WorkEntryForm, type WorkEntryPayload } from "@attendance/features/admin/work-entry-form";
 
 const weekdays = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const emptyData: CalendarData = { month: "", entries: [], tasks: [] };
@@ -57,16 +60,20 @@ function calendarCells(month: string) {
 }
 
 export function CalendarPage({ role }: { role: Role }) {
+  const { toast } = useFeedback();
   const [month, setMonth] = useState(todayInput().slice(0, 7));
   const [userId, setUserId] = useState("");
   const [users, setUsers] = useState<User[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [data, setData] = useState<CalendarData>(emptyData);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [editing, setEditing] = useState<WorkEntry | null>(null);
   const [error, setError] = useState("");
   const isAdmin = role === "ADMIN";
 
   const load = useCallback(async () => {
     try {
+      setError("");
       const path = isAdmin
         ? `/admin/calendar?month=${month}${userId ? `&userId=${userId}` : ""}`
         : `/calendar/me?month=${month}`;
@@ -79,10 +86,33 @@ export function CalendarPage({ role }: { role: Role }) {
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!isAdmin) return;
-    api<{ users: User[] }>("/admin/users?includeInactive=true")
-      .then((result) => setUsers(result.users))
-      .catch(() => undefined);
+    Promise.all([
+      api<{ users: User[] }>("/admin/users?includeInactive=true"),
+      api<{ products: Product[] }>("/admin/products"),
+    ])
+      .then(([userResult, productResult]) => {
+        setUsers(userResult.users);
+        setProducts(productResult.products);
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : "Data koreksi absensi gagal dimuat."));
   }, [isAdmin]);
+
+  async function saveCorrection(payload: WorkEntryPayload) {
+    if (!editing) return;
+    await api(`/admin/work-entries/${editing.id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    toast("Koreksi absensi disimpan", {
+      description: `${editing.user?.name ?? "User"} · ${formatDate(payload.workDate)}`,
+      tone: "success",
+    });
+    const targetMonth = payload.workDate.slice(0, 7);
+    setEditing(null);
+    setSelectedDate(payload.workDate);
+    if (targetMonth === month) await load();
+    else setMonth(targetMonth);
+  }
 
   const entriesByDate = useMemo(() => Map.groupBy(data.entries, (entry) => entry.workDate.slice(0, 10)), [data.entries]);
   const tasksByDate = useMemo(() => Map.groupBy(data.tasks, (task) => task.taskDate.slice(0, 10)), [data.tasks]);
@@ -119,17 +149,43 @@ export function CalendarPage({ role }: { role: Role }) {
 
       <Modal open={selectedDate !== null} onClose={() => setSelectedDate(null)} size="lg" title={selectedDate ? formatDate(`${selectedDate}T00:00:00.000Z`, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "Detail tanggal"} description="Rangkuman kehadiran, catatan pekerjaan, dan tugas pada tanggal ini.">
         {selectedEntries.length || selectedTasks.length ? <div className="space-y-6">
-          <section><div className="mb-3 flex items-center gap-2"><CalendarCheck2 className="text-emerald-600" size={18} /><h3 className="text-sm font-extrabold">Kehadiran</h3><Badge tone="green">{selectedEntries.length}</Badge></div>{selectedEntries.length ? <div className="space-y-3">{selectedEntries.map((entry) => <AttendanceDetail entry={entry} isAdmin={isAdmin} key={entry.id} />)}</div> : <p className="rounded-2xl bg-slate-50 p-4 text-xs text-slate-400">Tidak ada absensi pada tanggal ini.</p>}</section>
+          <section><div className="mb-3 flex items-center gap-2"><CalendarCheck2 className="text-emerald-600" size={18} /><h3 className="text-sm font-extrabold">Kehadiran</h3><Badge tone="green">{selectedEntries.length}</Badge></div>{selectedEntries.length ? <div className="space-y-3">{selectedEntries.map((entry) => <AttendanceDetail entry={entry} isAdmin={isAdmin} key={entry.id} onEdit={isAdmin ? () => setEditing(entry) : undefined} />)}</div> : <p className="rounded-2xl bg-slate-50 p-4 text-xs text-slate-400">Tidak ada absensi pada tanggal ini.</p>}</section>
           <section><div className="mb-3 flex items-center gap-2"><ClipboardList className="text-violet-600" size={18} /><h3 className="text-sm font-extrabold">Tugas kerja</h3><Badge tone="purple">{selectedTasks.length}</Badge></div>{selectedTasks.length ? <div className="grid gap-3 sm:grid-cols-2">{selectedTasks.map((task) => <TaskDetail isAdmin={isAdmin} key={task.id} task={task} />)}</div> : <p className="rounded-2xl bg-slate-50 p-4 text-xs text-slate-400">Tidak ada tugas pada tanggal ini.</p>}</section>
         </div> : <EmptyState title="Tidak ada aktivitas" description="Belum ada absensi atau tugas yang tercatat pada tanggal ini." />}
+      </Modal>
+
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        size="xl"
+        title="Edit absensi dari kalender"
+        description="Owner dapat memperbaiki tanggal, jam, jumlah produk, nominal Harian atau Borongan, dan status persetujuan."
+      >
+        {editing ? (
+          <WorkEntryForm
+            initial={editing}
+            onCancel={() => setEditing(null)}
+            onSubmit={saveCorrection}
+            products={products}
+            users={users}
+          />
+        ) : null}
       </Modal>
     </Page>
   );
 }
 
-function AttendanceDetail({ entry, isAdmin }: { entry: WorkEntry; isAdmin: boolean }) {
+function AttendanceDetail({
+  entry,
+  isAdmin,
+  onEdit,
+}: {
+  entry: WorkEntry;
+  isAdmin: boolean;
+  onEdit?: () => void;
+}) {
   const totalItems = entry.items.reduce((total, item) => total + item.quantity, 0);
-  return <div className="rounded-2xl border border-slate-200 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div>{isAdmin ? <p className="text-sm font-extrabold text-slate-900">{entry.user?.name}</p> : null}<div className="mt-1 flex flex-wrap items-center gap-2"><Badge tone={entry.mode === "DAILY" ? "blue" : "purple"}>{workModeLabel(entry.mode)}</Badge><Badge tone={entry.status === "APPROVED" ? "green" : entry.status === "REJECTED" ? "red" : "amber"}>{workStatusLabel(entry.status)}</Badge></div></div><p className="text-sm font-extrabold text-slate-900">{currency.format(Number(entry.finalAmount))}</p></div><div className="mt-4 grid gap-2 text-[11px] text-slate-500 sm:grid-cols-2"><p className="flex items-center gap-2"><Clock3 size={14} />{formatTime(entry.clockIn)} – {formatTime(entry.clockOut)}</p>{entry.mode === "PIECEWORK" ? <p className="flex items-center gap-2"><PackageOpen size={14} />{totalItems.toLocaleString("id-ID")} item</p> : null}</div>{entry.note ? <div className="mt-3 flex gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600"><MessageSquareText className="mt-0.5 shrink-0 text-slate-400" size={14} />{entry.note}</div> : null}</div>;
+  return <div className="rounded-2xl border border-slate-200 p-4"><div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start"><div>{isAdmin ? <p className="text-sm font-extrabold text-slate-900">{entry.user?.name}</p> : null}<div className="mt-1 flex flex-wrap items-center gap-2"><Badge tone={entry.mode === "DAILY" ? "blue" : "purple"}>{workModeLabel(entry.mode)}</Badge><Badge tone={entry.status === "APPROVED" ? "green" : entry.status === "REJECTED" ? "red" : "amber"}>{workStatusLabel(entry.status)}</Badge></div></div><div className="flex items-center gap-2"><p className="text-sm font-extrabold text-slate-900">{currency.format(Number(entry.finalAmount))}</p>{onEdit ? <Button size="sm" variant="secondary" onClick={onEdit}><PencilLine size={14} />Edit</Button> : null}</div></div><div className="mt-4 grid gap-2 text-[11px] text-slate-500 sm:grid-cols-2"><p className="flex items-center gap-2"><Clock3 size={14} />{formatTime(entry.clockIn)} – {formatTime(entry.clockOut)}</p>{entry.mode === "PIECEWORK" ? <p className="flex items-center gap-2"><PackageOpen size={14} />{totalItems.toLocaleString("id-ID")} item</p> : null}</div>{entry.note ? <div className="mt-3 flex gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600"><MessageSquareText className="mt-0.5 shrink-0 text-slate-400" size={14} />{entry.note}</div> : null}</div>;
 }
 
 function TaskDetail({ task, isAdmin }: { task: TaskOccurrence; isAdmin: boolean }) {

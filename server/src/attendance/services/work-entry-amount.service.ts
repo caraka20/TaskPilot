@@ -7,7 +7,7 @@ export function resolveWorkEntryFinalAmount(input: {
   requested?: string | number;
   manualAmount?: boolean;
 }) {
-  if (input.mode === WorkMode.PIECEWORK && !input.manualAmount) {
+  if (!input.manualAmount) {
     return input.calculated;
   }
 

@@ -5,8 +5,6 @@ import { requireRole } from "../middleware/require-role";
 import { adminRouter } from "./modules/admin/admin.routes";
 import { attendanceAccountRouter } from "./modules/account.routes";
 import { employeeRouter } from "./modules/employee/employee.routes";
-import { asyncRoute } from "./lib/http";
-import { runAttendanceAutomation } from "./services/automation.service";
 
 export const attendanceRouter = Router();
 
@@ -21,10 +19,3 @@ attendanceRouter.use(attendanceAccountRouter);
 attendanceRouter.use(employeeRouter);
 attendanceRouter.use("/employee", employeeRouter);
 attendanceRouter.use("/admin", requireRole(Role.OWNER), adminRouter);
-attendanceRouter.post(
-  "/admin/automation/run",
-  requireRole(Role.OWNER),
-  asyncRoute(async (_request, response) => {
-    response.json(await runAttendanceAutomation());
-  }),
-);

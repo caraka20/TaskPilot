@@ -221,7 +221,12 @@ router.patch(
       const workDate = input.workDate ? dateOnly(input.workDate) : before.workDate;
       const mode = input.mode ?? before.mode;
       const status = input.status ?? before.status;
-      if (mode === WorkMode.PIECEWORK && input.mode && !input.items?.length && !before.items.length) {
+      const nextItems = input.items ?? before.items;
+      if (
+        mode === WorkMode.PIECEWORK &&
+        status !== WorkStatus.IN_PROGRESS &&
+        nextItems.length === 0
+      ) {
         throw new AppError(422, "Absensi borongan membutuhkan minimal satu produk.");
       }
 
@@ -292,6 +297,9 @@ router.patch(
               ? new Date()
               : null,
           correctionReason: input.reason,
+          autoClosedAt: null,
+          autoApprovedAt: null,
+          automationReason: null,
         },
         include: {
           user: { select: { id: true, name: true, username: true } },
@@ -325,7 +333,18 @@ router.patch(
       .parse(request.body);
     const before = await prisma.workEntry.findUniqueOrThrow({
       where: { id: routeParam(request, "id") },
+      include: { items: true },
     });
+    if (
+      input.status === WorkStatus.APPROVED &&
+      before.mode === WorkMode.PIECEWORK &&
+      before.items.length === 0
+    ) {
+      throw new AppError(
+        422,
+        "Absensi borongan belum memiliki hasil produksi. Edit jumlah produk sebelum menyetujui.",
+      );
+    }
     let dailyRateSnapshot = before.dailyRateSnapshot;
     if (
       input.status === WorkStatus.APPROVED &&
@@ -362,6 +381,9 @@ router.patch(
           approvedById: request.auth!.sub,
           approvedAt: new Date(),
           correctionReason: input.reason,
+          autoClosedAt: null,
+          autoApprovedAt: null,
+          automationReason: null,
         },
         include: {
           user: { select: { id: true, name: true, username: true } },
@@ -396,8 +418,12 @@ router.post(
     const result = await prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
       const entries = await transaction.workEntry.findMany({
         where: { id: { in: uniqueIds }, status: WorkStatus.PENDING },
+        include: { items: { select: { id: true } } },
       });
-      for (const entry of entries) {
+      const approvableEntries = entries.filter(
+        (entry) => entry.mode !== WorkMode.PIECEWORK || entry.items.length > 0,
+      );
+      for (const entry of approvableEntries) {
         let dailyRateSnapshot = entry.dailyRateSnapshot;
         let finalAmount = entry.finalAmount;
         if (
@@ -420,6 +446,9 @@ router.post(
             approvedById: request.auth!.sub,
             approvedAt: new Date(),
             correctionReason: input.reason,
+            autoClosedAt: null,
+            autoApprovedAt: null,
+            automationReason: null,
           },
         });
         await writeAudit(transaction, {
@@ -432,7 +461,10 @@ router.post(
           reason: input.reason,
         });
       }
-      return { approved: entries.length, skipped: uniqueIds.length - entries.length };
+      return {
+        approved: approvableEntries.length,
+        skipped: uniqueIds.length - approvableEntries.length,
+      };
     });
     response.json(result);
   }),

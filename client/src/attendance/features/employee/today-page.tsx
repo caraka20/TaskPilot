@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import { ArrowRight, Banknote, BriefcaseBusiness, Check, CircleDollarSign, Clock3, Fingerprint, Info, ListChecks, LogOut, MessageSquareText, PackageOpen, Pin } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@attendance/lib/api";
-import { currency, formatTime, workStatusLabel } from "@attendance/lib/format";
+import { currency, formatDate, formatTime, todayInput, workStatusLabel } from "@attendance/lib/format";
 import type { DashboardNote, PayrollSummary, Product, TaskOccurrence, WorkEntry, WorkMode } from "@attendance/types/api";
 import { Badge } from "@attendance/components/ui/badge";
 import { Button } from "@attendance/components/ui/button";
@@ -43,19 +43,23 @@ export function EmployeeTodayPage() {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   const load = useCallback(async () => {
     try {
       setError("");
-      const [dashboard, productResult] = await Promise.all([
-        api<DashboardData>("/dashboard/me"),
-        api<{ products: Product[] }>("/products"),
-      ]);
+      const dashboard = await api<DashboardData>("/dashboard/me");
+      const rateDate = dashboard.workEntry?.workDate.slice(0, 10) ?? todayInput();
+      const productResult = await api<{ products: Product[] }>(`/products?date=${rateDate}`);
       setData(dashboard);
       setProducts(productResult.products);
       if (dashboard.workEntry) {
         setMode(dashboard.workEntry.mode);
         setNote(dashboard.workEntry.note ?? "");
+        setQuantities(Object.fromEntries(dashboard.workEntry.items.map((item) => [item.productId, item.quantity])));
+      } else {
+        setNote("");
+        setQuantities({});
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Data pekerjaan hari ini gagal dimuat.");
@@ -67,6 +71,7 @@ export function EmployeeTodayPage() {
   async function checkIn() {
     setLoading(true);
     setError("");
+    setSuccess("");
     try {
       await api("/work-entries/check-in", { method: "POST", body: JSON.stringify({ mode, note }) });
       await load();
@@ -85,8 +90,11 @@ export function EmployeeTodayPage() {
       .map(([productId, quantity]) => ({ productId, quantity }));
     setLoading(true);
     setError("");
+    setSuccess("");
     try {
+      const creditedDate = data.workEntry.workDate;
       await api(`/work-entries/${data.workEntry.id}/check-out`, { method: "PATCH", body: JSON.stringify({ note, items }) });
+      setSuccess(`Laporan dikirim dan tetap dibukukan pada ${formatDate(creditedDate)} sesuai tanggal mulai kerja.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Absen pulang gagal.");
@@ -105,6 +113,8 @@ export function EmployeeTodayPage() {
   }
 
   const entry = data?.workEntry;
+  const carriesFromPreviousDay =
+    entry?.status === "IN_PROGRESS" && entry.workDate.slice(0, 10) !== todayInput();
   const dailyRate = Number(entry?.dailyRateSnapshot ?? data?.dailyRate ?? 0);
   const dailyRateReady = dailyRate > 0;
   const expectedAmount = Number(entry?.finalAmount || entry?.dailyRateSnapshot || 0);
@@ -120,6 +130,13 @@ export function EmployeeTodayPage() {
       />
 
       {error ? <Alert>{error}</Alert> : null}
+      {success ? <Alert tone="success">{success}</Alert> : null}
+      {carriesFromPreviousDay ? (
+        <Alert tone="info">
+          Pekerjaan ini dimulai pada {formatDate(entry.workDate)}. Kamu dapat menyelesaikannya sekarang;
+          laporan dan upah tetap dicatat pada tanggal mulai tersebut.
+        </Alert>
+      ) : null}
 
       {data?.notes.length ? (
         <section aria-label="Catatan penting dari owner" className="overflow-hidden rounded-3xl border border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 shadow-sm dark:border-amber-400/25 dark:from-amber-500/15 dark:via-orange-500/10 dark:to-rose-500/10">
@@ -137,7 +154,7 @@ export function EmployeeTodayPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Tarif Harian", value: dailyRateReady ? currency.format(dailyRate) : "Belum diatur", note: "Tarif efektif per hari", icon: BriefcaseBusiness, tone: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300" },
-          { label: "Status hari ini", value: entry ? workStatusLabel(entry.status) : "Belum absen", note: entry?.mode === "PIECEWORK" ? "Mode Borongan" : "Mode Harian", icon: Clock3, tone: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300" },
+          { label: "Status pekerjaan", value: entry ? workStatusLabel(entry.status) : "Belum absen", note: carriesFromPreviousDay ? `Mulai ${formatDate(entry!.workDate)}` : entry?.mode === "PIECEWORK" ? "Mode Borongan" : "Mode Harian", icon: Clock3, tone: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300" },
           { label: "Nominal laporan", value: currency.format(expectedAmount), note: entry?.status === "APPROVED" ? "Sudah masuk payroll" : "Masuk setelah disetujui", icon: CircleDollarSign, tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" },
           { label: "Tugas hari ini", value: `${completedTasks}/${data?.tasks.length ?? 0} selesai`, note: "Checklist operasional", icon: ListChecks, tone: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" },
         ].map(({ label, value, note: statNote, icon: Icon, tone }) => (
@@ -147,7 +164,7 @@ export function EmployeeTodayPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.18fr_.82fr]">
         <Card className="overflow-hidden">
-          <CardHeader title="Pekerjaan hari ini" description="Satu tanggal hanya dapat menggunakan satu mode pekerjaan." action={entry ? <Badge tone={entry.status === "APPROVED" ? "green" : entry.status === "REJECTED" ? "red" : "amber"}>{workStatusLabel(entry.status)}</Badge> : null} />
+          <CardHeader title={carriesFromPreviousDay ? "Lanjutkan pekerjaan" : "Pekerjaan hari ini"} description={carriesFromPreviousDay ? "Selesaikan pekerjaan lama tanpa memindahkan tanggal pembukuannya." : "Satu tanggal hanya dapat menggunakan satu mode pekerjaan."} action={entry ? <Badge tone={entry.status === "APPROVED" ? "green" : entry.status === "REJECTED" ? "red" : "amber"}>{workStatusLabel(entry.status)}</Badge> : null} />
           <CardContent className="space-y-5">
             <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1.5 dark:bg-slate-800">
               {(["DAILY", "PIECEWORK"] as WorkMode[]).map((value) => (
@@ -167,7 +184,7 @@ export function EmployeeTodayPage() {
 
             {entry?.status === "IN_PROGRESS" ? (
               <form className="space-y-4" onSubmit={checkOut}>
-                {mode === "PIECEWORK" ? <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700"><div className="border-b border-slate-100 p-4 dark:border-slate-800"><p className="text-xs font-extrabold">Hasil produksi</p><p className="mt-1 text-[10px] text-slate-400">Masukkan semua produk yang dikerjakan hari ini.</p></div><div className="grid gap-3 p-4 sm:grid-cols-2">{products.map((product) => <Field hint={`${currency.format(Number(product.rate))}/${product.unit}`} key={product.id} label={product.name}><Input min="0" onChange={(event) => setQuantities((current) => ({ ...current, [product.id]: Number(event.target.value) }))} placeholder="0" type="number" /></Field>)}</div></div> : null}
+                {mode === "PIECEWORK" ? <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700"><div className="border-b border-slate-100 p-4 dark:border-slate-800"><p className="text-xs font-extrabold">Hasil produksi</p><p className="mt-1 text-[10px] text-slate-400">Masukkan semua produk yang dikerjakan sejak tanggal mulai kerja.</p></div><div className="grid gap-3 p-4 sm:grid-cols-2">{products.map((product) => <Field hint={`${currency.format(Number(product.rate))}/${product.unit}`} key={product.id} label={product.name}><Input min="0" onChange={(event) => setQuantities((current) => ({ ...current, [product.id]: Number(event.target.value) }))} placeholder="0" type="number" value={quantities[product.id] ?? ""} /></Field>)}</div></div> : null}
                 <Field label="Catatan pekerjaan"><Textarea onChange={(event) => setNote(event.target.value)} value={note} /></Field>
                 <Button className="w-full" loading={loading} type="submit" variant="danger"><LogOut size={17} /> Absen pulang dan kirim</Button>
               </form>

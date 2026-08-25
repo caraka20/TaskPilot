@@ -23,11 +23,22 @@ describe("attendance work entry amount", () => {
     expect(Number(result)).toBe(145_000);
   });
 
-  it("tetap mendukung koreksi nominal harian", () => {
+  it("mengabaikan nominal harian dari client jika override tidak dinyalakan", () => {
     const result = resolveWorkEntryFinalAmount({
       mode: WorkMode.DAILY,
       calculated: new Prisma.Decimal(100_000),
       requested: "110000",
+    });
+
+    expect(Number(result)).toBe(100_000);
+  });
+
+  it("mendukung koreksi nominal harian oleh owner ketika override dinyalakan", () => {
+    const result = resolveWorkEntryFinalAmount({
+      mode: WorkMode.DAILY,
+      calculated: new Prisma.Decimal(100_000),
+      requested: "110000",
+      manualAmount: true,
     });
 
     expect(Number(result)).toBe(110_000);

@@ -24,6 +24,10 @@ import { Page, PageHeader } from "@attendance/components/ui/page";
 import { useFeedback } from "@attendance/components/ui/feedback-provider";
 import { WorkEntryForm, type WorkEntryPayload } from "./work-entry-form";
 
+const canApprove = (entry: WorkEntry) =>
+  entry.status === "PENDING" &&
+  (entry.mode !== "PIECEWORK" || entry.items.length > 0);
+
 export function ApprovalsPage({ onPendingChanged }: { onPendingChanged?: (count: number) => void }) {
   const { confirm, toast } = useFeedback();
   const [entries, setEntries] = useState<WorkEntry[]>([]);
@@ -49,7 +53,7 @@ export function ApprovalsPage({ onPendingChanged }: { onPendingChanged?: (count:
       onPendingChanged?.(workResult.entries.filter((entry) => entry.status === "PENDING").length);
       setUsers(userResult.users);
       setProducts(productResult.products);
-      setSelected((current) => current.filter((id) => workResult.entries.some((entry) => entry.id === id && entry.status === "PENDING")));
+      setSelected((current) => current.filter((id) => workResult.entries.some((entry) => entry.id === id && canApprove(entry))));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Data absensi gagal dimuat.");
     } finally {
@@ -69,7 +73,7 @@ export function ApprovalsPage({ onPendingChanged }: { onPendingChanged?: (count:
     }),
     [entries, search, status],
   );
-  const selectableIds = useMemo(() => filtered.filter((entry) => entry.status === "PENDING").map((entry) => entry.id), [filtered]);
+  const selectableIds = useMemo(() => filtered.filter(canApprove).map((entry) => entry.id), [filtered]);
   const allVisibleSelected = selectableIds.length > 0 && selectableIds.every((id) => selected.includes(id));
 
   function toggleOne(id: string) {
@@ -128,7 +132,7 @@ export function ApprovalsPage({ onPendingChanged }: { onPendingChanged?: (count:
         body: JSON.stringify({ ids: selected, reason: "Persetujuan massal oleh admin tanpa koreksi" }),
       });
       toast(`${result.approved} absensi disetujui`, {
-        description: result.skipped ? `${result.skipped} data dilewati karena statusnya sudah berubah.` : "Saldo gaji telah diperbarui.",
+        description: result.skipped ? `${result.skipped} data dilewati karena status berubah atau hasil borongan belum diisi.` : "Saldo gaji telah diperbarui.",
         tone: "success",
       });
       setSelected([]);
@@ -189,17 +193,17 @@ export function ApprovalsPage({ onPendingChanged }: { onPendingChanged?: (count:
               <tbody>
                 {filtered.map((entry) => {
                   const itemCount = entry.items.reduce((total, item) => total + item.quantity, 0);
-                  const canSelect = entry.status === "PENDING";
+                  const canSelect = canApprove(entry);
                   const checked = selected.includes(entry.id);
                   return (
                     <tr className={checked ? "bg-blue-50/50" : ""} key={entry.id}>
                       <td>{canSelect ? <button aria-label={`Pilih absensi ${entry.user?.name}`} className={`grid h-5 w-5 place-items-center rounded-md border ${checked ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 bg-white"}`} onClick={() => toggleOne(entry.id)}>{checked ? <Check size={13} /> : null}</button> : <span className="block h-5 w-5" />}</td>
                       <td><p className="font-extrabold text-slate-800">{entry.user?.name}</p><p className="mt-1 text-[10px] text-slate-400">@{entry.user?.username}</p></td>
                       <td><p className="font-bold capitalize">{formatDate(entry.workDate)}</p><p className="mt-1 text-[10px] text-slate-400">{formatTime(entry.clockIn)} – {formatTime(entry.clockOut)}</p></td>
-                      <td><Badge tone={entry.mode === "DAILY" ? "blue" : "purple"}>{workModeLabel(entry.mode)}</Badge><p className="mt-2 max-w-56 truncate text-[10px] text-slate-400">{entry.mode === "PIECEWORK" ? `${itemCount.toLocaleString("id-ID")} item` : entry.note || "Tanpa catatan"}</p></td>
+                      <td><Badge tone={entry.mode === "DAILY" ? "blue" : "purple"}>{workModeLabel(entry.mode)}</Badge><p className="mt-2 max-w-56 truncate text-[10px] text-slate-400">{entry.mode === "PIECEWORK" ? `${itemCount.toLocaleString("id-ID")} item` : entry.note || "Tanpa catatan"}</p>{entry.mode === "PIECEWORK" && itemCount === 0 ? <p className="mt-1 text-[10px] font-bold text-rose-600">Isi hasil produksi melalui Edit sebelum disetujui.</p> : null}</td>
                       <td><Badge tone={entry.status === "APPROVED" ? "green" : entry.status === "REJECTED" ? "red" : "amber"}>{workStatusLabel(entry.status)}</Badge></td>
                       <td className="text-right font-extrabold">{currency.format(Number(entry.finalAmount))}</td>
-                      <td><div className="flex justify-end gap-2">{entry.status === "PENDING" ? <Button loading={processing === entry.id} size="sm" onClick={() => void quickApprove(entry)}><ClipboardCheck size={14} />Setujui</Button> : null}<Button aria-label="Edit absensi" size="sm" variant="secondary" onClick={() => setEditing(entry)}><PencilLine size={14} />Edit</Button></div></td>
+                      <td><div className="flex justify-end gap-2">{canApprove(entry) ? <Button loading={processing === entry.id} size="sm" onClick={() => void quickApprove(entry)}><ClipboardCheck size={14} />Setujui</Button> : null}<Button aria-label="Edit absensi" size="sm" variant="secondary" onClick={() => setEditing(entry)}><PencilLine size={14} />Edit</Button></div></td>
                     </tr>
                   );
                 })}
