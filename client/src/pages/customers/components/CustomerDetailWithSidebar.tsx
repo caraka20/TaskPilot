@@ -364,7 +364,7 @@ export default function CustomerDetailWithSidebar() {
         </div>
       </div>
 
-      <div className="z-10 border-b border-default-200/70 bg-content1/95 p-3 backdrop-blur">
+      <div className="z-10 shrink-0 border-b border-default-200/70 bg-content1/95 p-3 backdrop-blur">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-lg bg-sky-50 text-sky-700 dark:bg-sky-400/10 dark:text-sky-300">
@@ -463,15 +463,19 @@ export default function CustomerDetailWithSidebar() {
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-b border-default-200/60 bg-default-50/70 px-3 py-2">
+      <div className="flex shrink-0 items-center justify-between border-b border-default-200/60 bg-default-50/70 px-3 py-2">
         <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-foreground-400">Customer</span>
         <span className="rounded-full bg-content1 px-2 py-0.5 text-[10px] font-bold text-foreground-500 ring-1 ring-default-200/70">
           {loading ? "…" : `${filtered.length} hasil`}
         </span>
       </div>
 
-      <div className="min-h-0 flex-1 bg-content1">
-        <ScrollShadow hideScrollBar className="h-full px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5">
+      <div className="min-h-0 flex-1 overflow-hidden bg-content1">
+        <ScrollShadow
+          aria-label="Daftar customer"
+          tabIndex={0}
+          className="customer-list-scroll h-full overflow-y-auto overscroll-y-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-2 pr-1.5 pt-1.5 [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+        >
           {loading && (
             <div className="space-y-1.5 py-1" role="status" aria-label="Memuat customer">
               <span className="sr-only">Memuat customer…</span>

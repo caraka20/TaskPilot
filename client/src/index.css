@@ -136,6 +136,52 @@ html.dark body {
   background-clip: padding-box;
 }
 
+/* Daftar customer tetap ringkas, tetapi posisi scroll selalu mudah dikenali. */
+.customer-list-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(14, 116, 144, 0.5) rgba(226, 232, 240, 0.45);
+}
+
+.customer-list-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.customer-list-scroll::-webkit-scrollbar-track {
+  margin-block: 0.375rem;
+  border-radius: 999px;
+  background: rgba(226, 232, 240, 0.45);
+}
+
+.customer-list-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.5);
+  background-clip: padding-box;
+}
+
+.customer-list-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(13, 148, 136, 0.7);
+  background-clip: padding-box;
+}
+
+html.dark .customer-list-scroll {
+  scrollbar-color: rgba(34, 211, 238, 0.45) rgba(30, 41, 59, 0.55);
+}
+
+html.dark .customer-list-scroll::-webkit-scrollbar-track {
+  background: rgba(30, 41, 59, 0.55);
+}
+
+html.dark .customer-list-scroll::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 238, 0.45);
+  background-clip: padding-box;
+}
+
+html.dark .customer-list-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 212, 191, 0.65);
+  background-clip: padding-box;
+}
+
 /* Pola dasar reusable untuk menjaga seluruh halaman terasa satu produk. */
 .app-surface {
   border: 1px solid var(--app-border);
@@ -768,7 +814,7 @@ html.dark [data-customers-shell] {
   width: 6px;
   border-top-left-radius: 10px;
   border-bottom-left-radius: 10px;
-  background: linear-gradient(180deg, #fb7185 0%, #f43f5e 100%); /* rose-400 → rose-500 */
+  background: linear-gradient(180deg, #fb7185 0%, #f43f5e 100%); /* rose-400 â†’ rose-500 */
   box-shadow: 0 0 0 1px rgba(244, 63, 94, .35);
 }
 .dark .tuton-conflict-accent::before {
@@ -776,7 +822,7 @@ html.dark [data-customers-shell] {
   box-shadow: 0 0 0 1px rgba(251, 113, 133, .35);
 }
 
-/* badge kecil “Konflik” di pojok kanan atas cell MATKUL */
+/* badge kecil â€œKonflikâ€ di pojok kanan atas cell MATKUL */
 .tuton-conflict-badge {
   position: absolute;
   top: 6px;
