@@ -45,6 +45,8 @@ export default function CustomerDetailWithSidebar() {
   // State ini sengaja dipisahkan dari `collapsed` yang hanya mengatur sidebar desktop.
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const mobileSheetRef = useRef<HTMLElement | null>(null);
+  const desktopActiveCustomerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileActiveCustomerRef = useRef<HTMLButtonElement | null>(null);
 
   // persist collapsed
   const [collapsed, setCollapsed] = useState<boolean>(() => localStorage.getItem(SIDEBAR_KEY) === "1");
@@ -227,6 +229,38 @@ export default function CustomerDetailWithSidebar() {
     });
   }, [baseByJenis, numberMap, rangeKey]);
 
+  // Setelah data/navigasi selesai, posisikan customer aktif di tengah daftar.
+  // Perhitungan dilakukan hanya pada elemen scroll sidebar agar halaman utama
+  // tidak ikut berpindah posisi.
+  useEffect(() => {
+    if (loading || !activeId || typeof window === "undefined") return;
+
+    const activeItem = mobileListOpen
+      ? mobileActiveCustomerRef.current
+      : desktopActiveCustomerRef.current;
+
+    if (!activeItem) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const scroller = activeItem.closest<HTMLElement>(".customer-list-scroll");
+      if (!scroller || scroller.clientHeight <= 0) return;
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const itemRect = activeItem.getBoundingClientRect();
+      const targetTop =
+        scroller.scrollTop +
+        (itemRect.top - scrollerRect.top) -
+        (scroller.clientHeight - itemRect.height) / 2;
+
+      scroller.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: "auto",
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeId, collapsed, filtered.length, loading, mobileListOpen]);
+
   // nav helpers
   const linkTo = (cid: string | number, keepLayanan?: LayananFilter) => {
     const layananParam = keepLayanan ?? layananFilter;
@@ -315,7 +349,7 @@ export default function CustomerDetailWithSidebar() {
     <Card
       shadow="none"
       className={[
-        "h-full border border-default-200/80 bg-content1/95 backdrop-blur-xl",
+        "h-full min-h-0 max-h-full border border-default-200/80 bg-content1/95 backdrop-blur-xl",
         "flex flex-col overflow-hidden",
         mobile
           ? "rounded-t-[28px] rounded-b-none"
@@ -474,7 +508,7 @@ export default function CustomerDetailWithSidebar() {
         <ScrollShadow
           aria-label="Daftar customer"
           tabIndex={0}
-          className="customer-list-scroll h-full overflow-y-auto overscroll-y-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-2 pr-1.5 pt-1.5 [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+          className="customer-list-scroll h-full min-h-0 overflow-y-auto overscroll-y-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-2 pr-1.5 pt-1.5 [scrollbar-gutter:stable] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
         >
           {loading && (
             <div className="space-y-1.5 py-1" role="status" aria-label="Memuat customer">
@@ -516,6 +550,13 @@ export default function CustomerDetailWithSidebar() {
                 return (
                   <li key={customer.id}>
                     <button
+                      ref={
+                        isActive
+                          ? mobile
+                            ? mobileActiveCustomerRef
+                            : desktopActiveCustomerRef
+                          : undefined
+                      }
                       type="button"
                       aria-current={isActive ? "page" : undefined}
                       onClick={() => onPick(customer)}
@@ -572,11 +613,11 @@ export default function CustomerDetailWithSidebar() {
       data-customers-shell
     >
       <div
-        className="relative md:grid md:h-[calc(100dvh-2.25rem)] md:gap-3 md:overflow-visible md:transition-[grid-template-columns] md:duration-300"
+        className="relative md:grid md:items-start md:gap-3 md:transition-[grid-template-columns] md:duration-300"
         style={{ gridTemplateColumns: gridTemplate }}
       >
         {/* === Konten Detail (kolom kiri) === */}
-        <section className="relative min-w-0 md:h-full md:overflow-y-auto">
+        <section className="relative min-w-0">
           <div className="sticky top-0 z-30 mb-3 md:hidden">
             <Button
               type="button"
@@ -604,7 +645,7 @@ export default function CustomerDetailWithSidebar() {
 
         {/* === Sidebar (kolom kanan) — hanya render saat terbuka === */}
         {!collapsed && (
-          <aside className="relative hidden h-full self-start overflow-visible md:block">
+          <aside className="relative hidden self-start overflow-visible md:sticky md:top-2 md:block md:h-[calc(100dvh-1rem)] md:max-h-[calc(100dvh-1rem)] md:min-h-0">
             <Tooltip content="Tutup daftar customer" placement="left">
               <Button
                 isIconOnly
@@ -617,7 +658,9 @@ export default function CustomerDetailWithSidebar() {
                 <ChevronRight className="h-4 w-4 text-foreground-600" />
               </Button>
             </Tooltip>
-            <div className="relative h-full overflow-hidden rounded-[22px]">{renderCustomerPanel()}</div>
+            <div className="relative h-full min-h-0 max-h-full overflow-hidden rounded-[22px]">
+              {renderCustomerPanel()}
+            </div>
           </aside>
         )}
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FileClock, Fingerprint, History, ScrollText, Search, ShieldCheck } from "lucide-react";
+import { FileClock, History, Search, ShieldCheck } from "lucide-react";
 import { api } from "@attendance/lib/api";
 import { formatDate } from "@attendance/lib/format";
 import type { AuditLog } from "@attendance/types/api";
@@ -12,18 +12,18 @@ import { Input, Select } from "@attendance/components/ui/form";
 import { Page, PageHeader } from "@attendance/components/ui/page";
 
 const actionLabels: Record<string, string> = {
-  CREATE: "Membuat",
-  UPDATE: "Memperbarui",
-  DELETE: "Menghapus",
-  SOFT_DELETE: "Menonaktifkan",
-  RESET_PASSWORD: "Reset password",
-  SET_RATE: "Mengatur tarif",
-  CREATE_BACKDATED: "Mencatat absensi",
-  APPROVE: "Menyetujui",
-  REJECT: "Menolak",
-  CORRECT: "Mengoreksi",
-  DEACTIVATE: "Menonaktifkan",
-  ASSIGN: "Memberi tugas",
+  CREATE: "membuat",
+  UPDATE: "memperbarui",
+  DELETE: "menghapus",
+  SOFT_DELETE: "menonaktifkan",
+  RESET_PASSWORD: "mereset password",
+  SET_RATE: "mengubah tarif",
+  CREATE_BACKDATED: "mencatat absensi",
+  APPROVE: "menyetujui",
+  REJECT: "menolak",
+  CORRECT: "mengoreksi",
+  DEACTIVATE: "menonaktifkan",
+  ASSIGN: "memberikan tugas",
 };
 
 const entityLabels: Record<string, string> = {
@@ -37,6 +37,16 @@ const entityLabels: Record<string, string> = {
   TaskTemplate: "Master tugas",
   TaskAssignment: "Penugasan",
 };
+
+const attentionActions = new Set([
+  "DELETE",
+  "SOFT_DELETE",
+  "RESET_PASSWORD",
+  "SET_RATE",
+  "REJECT",
+  "CORRECT",
+  "DEACTIVATE",
+]);
 
 export function AuditPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -52,75 +62,244 @@ export function AuditPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const entities = useMemo(() => [...new Set(logs.map((log) => log.entityType))].sort(), [logs]);
+  const entities = useMemo(
+    () => [...new Set(logs.map((log) => log.entityType))].sort(),
+    [logs],
+  );
+
+  const todaySummary = useMemo(() => {
+    const todayLogs = logs.filter((log) => isToday(log.createdAt));
+
+    return {
+      total: todayLogs.length,
+      attendance: todayLogs.filter((log) => log.entityType === "WorkEntry").length,
+      attention: todayLogs.filter((log) => attentionActions.has(log.action)).length,
+    };
+  }, [logs]);
+
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return logs.filter((log) => {
-      if (entity !== "ALL" && log.entityType !== entity) return false;
-      return !term || [log.actor.name, log.actor.username, log.reason, log.action, log.entityType, log.entityId]
-        .some((value) => value?.toLowerCase().includes(term));
-    });
+
+    return logs
+      .filter((log) => {
+        if (entity !== "ALL" && log.entityType !== entity) return false;
+
+        return !term || [
+          log.actor.name,
+          log.actor.username,
+          log.reason,
+          log.action,
+          log.entityType,
+          log.entityId,
+        ].some((value) => value?.toLowerCase().includes(term));
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [entity, logs, query]);
 
   return (
     <Page>
       <PageHeader
-        eyebrow="Keamanan dan akuntabilitas"
-        title="Audit aktivitas"
-        description="Catatan sistem yang tidak dapat diedit untuk mengetahui siapa mengubah data, apa yang diubah, kapan, dan alasannya."
+        eyebrow="Aktivitas penting"
+        title="Riwayat aktivitas"
+        description="Lihat absensi dan perubahan penting tanpa detail teknis yang tidak diperlukan."
       />
+
       {error ? <Alert tone="error">{error}</Alert> : null}
 
-      <section className="grid gap-4 lg:grid-cols-3">
-        <AuditBenefit icon={Fingerprint} title="Siapa yang melakukan" description="Identitas admin pelaku perubahan selalu tercatat." />
-        <AuditBenefit icon={History} title="Riwayat koreksi" description="Koreksi gaji, absensi, tarif, dan pembayaran dapat ditelusuri." />
-        <AuditBenefit icon={ShieldCheck} title="Penyelesaian sengketa" description="Menjadi bukti internal saat ada selisih saldo atau pertanyaan user." />
+      <section className="grid gap-3 sm:grid-cols-3">
+        <SummaryCard
+          icon={History}
+          label="Aktivitas hari ini"
+          value={loading ? "—" : todaySummary.total}
+          tone="blue"
+        />
+        <SummaryCard
+          icon={FileClock}
+          label="Absensi hari ini"
+          value={loading ? "—" : todaySummary.attendance}
+          tone="emerald"
+        />
+        <SummaryCard
+          icon={ShieldCheck}
+          label="Perlu diperhatikan"
+          value={loading ? "—" : todaySummary.attention}
+          tone="amber"
+        />
       </section>
 
-      <Alert tone="info">
-        Audit hanya berfungsi sebagai jejak pemeriksaan dan keamanan. Halaman ini tidak mengubah saldo gaji maupun data transaksi.
-      </Alert>
-
       <Card>
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row">
-          <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} /><Input className="pl-10" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari admin, alasan, tindakan, atau ID data…" /></div>
-          <Select className="sm:max-w-64" value={entity} onChange={(event) => setEntity(event.target.value)}>
-            <option value="ALL">Semua jenis data</option>
-            {entities.map((item) => <option key={item} value={item}>{entityLabels[item] ?? item}</option>)}
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              size={16}
+            />
+            <Input
+              className="pl-10"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Cari user atau aktivitas…"
+            />
+          </div>
+
+          <Select
+            className="sm:max-w-64"
+            value={entity}
+            onChange={(event) => setEntity(event.target.value)}
+          >
+            <option value="ALL">Semua aktivitas</option>
+            {entities.map((item) => (
+              <option key={item} value={item}>
+                {entityLabels[item] ?? item}
+              </option>
+            ))}
           </Select>
         </div>
-        {loading ? <div className="p-4"><LoadingState label="Membaca riwayat aktivitas..." /></div> : filtered.length ? (
-          <div className="divide-y divide-slate-100">
-            {filtered.map((log) => (
-              <div className="flex gap-4 p-5 sm:px-6" key={log.id}>
-                <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${log.action.includes("DELETE") || log.action === "DEACTIVATE" ? "bg-rose-50 text-rose-600" : "bg-blue-50 text-blue-700"}`}>
-                  {log.action.includes("DELETE") ? <ScrollText size={18} /> : <FileClock size={18} />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-extrabold text-slate-900">{log.actor.name}</p>
-                    <span className="text-[10px] font-semibold text-slate-400">@{log.actor.username}</span>
-                    <Badge tone="blue">{actionLabels[log.action] ?? log.action}</Badge>
-                    <Badge>{entityLabels[log.entityType] ?? log.entityType}</Badge>
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-slate-600">{log.reason || "Perubahan otomatis oleh sistem"}</p>
-                  <p className="mt-2 break-all text-[10px] leading-5 text-slate-400">{formatDate(log.createdAt, { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })} · ID {log.entityId}</p>
-                </div>
-              </div>
-            ))}
+
+        {!loading && filtered.length > 0 ? (
+          <div className="border-b border-slate-100 px-4 py-2.5 text-[11px] font-semibold text-slate-500 sm:px-5">
+            {filtered.length} aktivitas ditemukan
           </div>
-        ) : <EmptyState title="Aktivitas tidak ditemukan" description="Coba ubah kata kunci atau filter jenis data." />}
+        ) : null}
+
+        {loading ? (
+          <div className="p-4">
+            <LoadingState label="Membaca aktivitas..." />
+          </div>
+        ) : filtered.length ? (
+          <div className="divide-y divide-slate-100">
+            {filtered.map((log) => {
+              const needsAttention = attentionActions.has(log.action);
+
+              return (
+                <article className="flex gap-3 p-4 sm:px-5" key={log.id}>
+                  <span
+                    className={[
+                      "mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl",
+                      needsAttention
+                        ? "bg-amber-50 text-amber-700"
+                        : log.entityType === "WorkEntry"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-blue-50 text-blue-700",
+                    ].join(" ")}
+                  >
+                    {needsAttention ? <ShieldCheck size={16} /> : <FileClock size={16} />}
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <p className="text-xs leading-5 text-slate-700">
+                        <span className="font-extrabold text-slate-900">{log.actor.name}</span>{" "}
+                        {activityText(log)}
+                      </p>
+                      {needsAttention ? (
+                        <Badge>{entityLabels[log.entityType] ?? log.entityType}</Badge>
+                      ) : (
+                        <Badge tone="blue">{entityLabels[log.entityType] ?? log.entityType}</Badge>
+                      )}
+                    </div>
+
+                    {log.reason ? (
+                      <p className="mt-1 text-[11px] leading-5 text-slate-500">{log.reason}</p>
+                    ) : null}
+
+                    <p className="mt-1.5 text-[10px] font-medium text-slate-400">
+                      {formatActivityDate(log.createdAt)} · @{log.actor.username}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState
+            title="Aktivitas tidak ditemukan"
+            description="Coba ubah kata kunci atau filter aktivitas."
+          />
+        )}
       </Card>
     </Page>
   );
 }
 
-function AuditBenefit({ icon: Icon, title, description }: { icon: typeof Fingerprint; title: string; description: string }) {
+function SummaryCard({
+  icon: Icon,
+  label,
+  value,
+  tone,
+}: {
+  icon: typeof History;
+  label: string;
+  value: number | string;
+  tone: "blue" | "emerald" | "amber";
+}) {
+  const toneClasses = {
+    blue: "bg-blue-50 text-blue-700",
+    emerald: "bg-emerald-50 text-emerald-700",
+    amber: "bg-amber-50 text-amber-700",
+  };
+
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <span className="grid h-10 w-10 place-items-center rounded-xl bg-slate-100 text-slate-700"><Icon size={18} /></span>
-      <p className="mt-4 text-sm font-extrabold text-slate-900">{title}</p>
-      <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${toneClasses[tone]}`}>
+        <Icon size={18} />
+      </span>
+      <div className="min-w-0">
+        <p className="text-xl font-black leading-none text-slate-900">{value}</p>
+        <p className="mt-1 truncate text-[11px] font-semibold text-slate-500">{label}</p>
+      </div>
     </div>
+  );
+}
+
+function activityText(log: AuditLog) {
+  const entity = (entityLabels[log.entityType] ?? log.entityType).toLowerCase();
+
+  if (log.entityType === "WorkEntry") {
+    if (log.action === "CREATE" || log.action === "CREATE_BACKDATED") return "mencatat absensi";
+    if (log.action === "APPROVE") return "menyetujui absensi";
+    if (log.action === "REJECT") return "menolak absensi";
+    if (log.action === "CORRECT" || log.action === "UPDATE") return "mengoreksi absensi";
+  }
+
+  return `${actionLabels[log.action] ?? log.action.toLowerCase()} ${entity}`;
+}
+
+function isToday(value: string) {
+  const date = new Date(value);
+  const today = new Date();
+
+  return (
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate()
+  );
+}
+
+function formatActivityDate(value: string) {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+
+  const time = formatDate(value, { hour: "2-digit", minute: "2-digit" });
+
+  if (isSameDay(date, today)) return `Hari ini, ${time}`;
+  if (isSameDay(date, yesterday)) return `Kemarin, ${time}`;
+
+  return formatDate(value, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function isSameDay(left: Date, right: Date) {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
   );
 }
