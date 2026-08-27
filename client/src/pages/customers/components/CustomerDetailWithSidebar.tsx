@@ -229,9 +229,9 @@ export default function CustomerDetailWithSidebar() {
     });
   }, [baseByJenis, numberMap, rangeKey]);
 
-  // Setelah data/navigasi selesai, posisikan customer aktif di tengah daftar.
-  // Perhitungan dilakukan hanya pada elemen scroll sidebar agar halaman utama
-  // tidak ikut berpindah posisi.
+  // Setelah data dan layout selesai, posisikan customer aktif di tengah daftar.
+  // Dua animation frame serta ResizeObserver diperlukan karena ScrollShadow
+  // dapat menyelesaikan pengukuran sesudah route customer berganti.
   useEffect(() => {
     if (loading || !activeId || typeof window === "undefined") return;
 
@@ -241,9 +241,14 @@ export default function CustomerDetailWithSidebar() {
 
     if (!activeItem) return;
 
-    const frame = window.requestAnimationFrame(() => {
-      const scroller = activeItem.closest<HTMLElement>(".customer-list-scroll");
-      if (!scroller || scroller.clientHeight <= 0) return;
+    const scroller = activeItem.closest<HTMLElement>(".customer-list-scroll");
+    if (!scroller) return;
+
+    let firstFrame = 0;
+    let secondFrame = 0;
+
+    const centerActiveItem = () => {
+      if (scroller.clientHeight <= 0) return;
 
       const scrollerRect = scroller.getBoundingClientRect();
       const itemRect = activeItem.getBoundingClientRect();
@@ -252,13 +257,36 @@ export default function CustomerDetailWithSidebar() {
         (itemRect.top - scrollerRect.top) -
         (scroller.clientHeight - itemRect.height) / 2;
 
+      const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+
       scroller.scrollTo({
-        top: Math.max(0, targetTop),
+        top: Math.min(maxTop, Math.max(0, targetTop)),
         behavior: "auto",
       });
-    });
+    };
 
-    return () => window.cancelAnimationFrame(frame);
+    const scheduleCenter = () => {
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(secondFrame);
+      firstFrame = window.requestAnimationFrame(() => {
+        secondFrame = window.requestAnimationFrame(centerActiveItem);
+      });
+    };
+
+    scheduleCenter();
+
+    const resizeObserver = typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(scheduleCenter);
+
+    resizeObserver?.observe(scroller);
+    resizeObserver?.observe(activeItem);
+
+    return () => {
+      resizeObserver?.disconnect();
+      window.cancelAnimationFrame(firstFrame);
+      window.cancelAnimationFrame(secondFrame);
+    };
   }, [activeId, collapsed, filtered.length, loading, mobileListOpen]);
 
   // nav helpers
@@ -645,7 +673,7 @@ export default function CustomerDetailWithSidebar() {
 
         {/* === Sidebar (kolom kanan) — hanya render saat terbuka === */}
         {!collapsed && (
-          <aside className="relative hidden self-start overflow-visible md:sticky md:top-2 md:block md:h-[calc(100dvh-1rem)] md:max-h-[calc(100dvh-1rem)] md:min-h-0">
+          <aside className="relative hidden self-start overflow-visible md:sticky md:top-2 md:block md:h-[calc(100dvh-10.5rem)] md:max-h-[calc(100dvh-10.5rem)] md:min-h-0 lg:h-[calc(100dvh-1.5rem)] lg:max-h-[calc(100dvh-1.5rem)]">
             <Tooltip content="Tutup daftar customer" placement="left">
               <Button
                 isIconOnly

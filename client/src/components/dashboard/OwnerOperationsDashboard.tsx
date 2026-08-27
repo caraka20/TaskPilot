@@ -54,6 +54,24 @@ type DashboardData = {
   }>;
 };
 
+type DashboardResponse = Omit<Partial<DashboardData>, "payroll" | "customers"> & {
+  payroll?: Partial<DashboardData["payroll"]> | null;
+  customers?: {
+    total?: number;
+    services?: Partial<DashboardData["customers"]["services"]> | null;
+  } | null;
+  totalCustomers?: number;
+  hourlyHours?: number;
+  hourlyEarned?: Money;
+  dailyEarned?: Money;
+  pieceworkEarned?: Money;
+  totalEarned?: Money;
+  totalPaid?: Money;
+  balance?: Money;
+  dailyCount?: number;
+  totalItems?: number;
+};
+
 export type OwnerDashboardHeaderSummary = {
   totalCustomers: number;
   activeUsers: number;
@@ -61,6 +79,47 @@ export type OwnerDashboardHeaderSummary = {
 };
 
 const money = (value: Money | undefined) => currencyIDR.format(Number(value ?? 0));
+
+const safeNumber = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+function normalizeDashboardData(response: DashboardResponse): DashboardData {
+  const payroll = response.payroll ?? {};
+  const customers = response.customers ?? {};
+  const services = customers.services ?? {};
+
+  return {
+    activeUsers: safeNumber(response.activeUsers),
+    workingNow: safeNumber(response.workingNow),
+    pendingApprovals: safeNumber(response.pendingApprovals),
+    payroll: {
+      hourlyHours: safeNumber(payroll.hourlyHours ?? response.hourlyHours),
+      hourlyEarned: payroll.hourlyEarned ?? response.hourlyEarned ?? 0,
+      dailyEarned: payroll.dailyEarned ?? response.dailyEarned ?? 0,
+      pieceworkEarned: payroll.pieceworkEarned ?? response.pieceworkEarned ?? 0,
+      totalEarned: payroll.totalEarned ?? response.totalEarned ?? 0,
+      totalPaid: payroll.totalPaid ?? response.totalPaid ?? 0,
+      balance: payroll.balance ?? response.balance ?? 0,
+      dailyCount: safeNumber(payroll.dailyCount ?? response.dailyCount),
+      totalItems: safeNumber(payroll.totalItems ?? response.totalItems),
+      period: payroll.period,
+    },
+    customers: {
+      total: safeNumber(customers.total ?? response.totalCustomers),
+      services: {
+        tuton: safeNumber(services.tuton),
+        karil: safeNumber(services.karil),
+        metode: safeNumber(services.metode),
+      },
+    },
+    recentEntries: Array.isArray(response.recentEntries) ? response.recentEntries : [],
+    recentCustomerPayments: Array.isArray(response.recentCustomerPayments)
+      ? response.recentCustomerPayments
+      : [],
+  };
+}
 
 const ownerDashboardVariants: Variants = {
   hidden: { opacity: 0 },
@@ -169,14 +228,15 @@ export default function OwnerOperationsDashboard({
     let active = true;
     setError("");
     onLoadingChange?.(true);
-    api.get<DashboardData>(`/api/attendance/admin/dashboard?period=${payrollPeriod}`)
+    api.get<DashboardResponse>(`/api/attendance/admin/dashboard?period=${payrollPeriod}`)
       .then(({ data: response }) => {
         if (!active) return;
-        setData(response);
+        const normalized = normalizeDashboardData(response);
+        setData(normalized);
         onSummaryChange?.({
-          totalCustomers: response.customers.total,
-          activeUsers: response.activeUsers,
-          pendingApprovals: response.pendingApprovals,
+          totalCustomers: normalized.customers.total,
+          activeUsers: normalized.activeUsers,
+          pendingApprovals: normalized.pendingApprovals,
         });
       })
       .catch((cause) => {
