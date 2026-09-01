@@ -180,7 +180,7 @@ export function EmployeeTodayPage() {
               {entry ? <p className="mt-2 text-xs text-slate-500">Masuk pukul {formatTime(entry.clockIn)}{entry.clockOut ? ` · Pulang pukul ${formatTime(entry.clockOut)}` : ""}</p> : <p className="mt-2 text-xs text-slate-500">Nominal pekerjaan dikunci sebagai snapshot saat absen masuk.</p>}
             </div>
 
-            {!entry ? <div className="space-y-4"><Field label="Catatan pekerjaan" hint="Boleh dilengkapi kembali saat absen pulang."><Textarea onChange={(event) => setNote(event.target.value)} placeholder="Apa yang akan dikerjakan hari ini?" value={note} /></Field><Button className="w-full" disabled={mode === "DAILY" && !dailyRateReady} loading={loading} onClick={() => void checkIn()}><Fingerprint size={17} /> Absen masuk {mode === "DAILY" && dailyRateReady ? `· ${currency.format(dailyRate)}` : ""}</Button></div> : null}
+            {!entry ? <div className="space-y-4"><Field label="Catatan pekerjaan" hint="Boleh dilengkapi kembali saat absen pulang."><Textarea onChange={(event) => setNote(event.target.value)} placeholder="Apa yang akan dikerjakan hari ini?" value={note} /></Field><Button className="w-full" disabled={mode === "DAILY" && !dailyRateReady} loading={loading} onClick={() => void checkIn()}><Fingerprint size={17} /> Absen masuk</Button></div> : null}
 
             {entry?.status === "IN_PROGRESS" ? (
               <form className="space-y-4" onSubmit={checkOut}>
