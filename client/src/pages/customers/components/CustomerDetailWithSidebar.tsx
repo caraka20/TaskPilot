@@ -165,6 +165,16 @@ export default function CustomerDetailWithSidebar() {
     if (didApplyInitialRangeRef.current) return;
     if (beTotal <= 0) return;
 
+    // Tidak adanya page/limit berarti pengguna memilih "Tampilkan semua".
+    // Jangan membuat rentang pertama secara otomatis ketika halaman customer
+    // di-mount ulang setelah membuka detail customer lain.
+    const hasExplicitRange = searchParams.has("page") || searchParams.has("limit");
+    if (!hasExplicitRange) {
+      setRangeKey("ALL");
+      didApplyInitialRangeRef.current = true;
+      return;
+    }
+
     const urlLimit = intFrom(searchParams, "limit", chunk || CHUNK_DEFAULT);
     const size = Math.max(1, urlLimit);
     if (size !== chunk) setChunk(size);
@@ -187,7 +197,9 @@ export default function CustomerDetailWithSidebar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beTotal]);
 
-  // filter + search + sort
+  // Filter layanan dan urutkan lebih dahulu agar nomor customer tetap stabil.
+  // Pencarian tidak boleh mengubah customer nomor 45 menjadi nomor 1 hanya
+  // karena hasil pencarian tinggal satu item.
   const baseByJenis = useMemo(() => {
     const base = all.filter((c) => {
       if (layananFilter === "ALL") return true;
@@ -197,20 +209,22 @@ export default function CustomerDetailWithSidebar() {
       return layanan.includes(layananFilter);
     });
 
-    const qq = q.toLowerCase();
-    const searched = qq
-      ? base.filter((c) =>
-          (c.namaCustomer || "").toLowerCase().includes(qq) ||
-          (c.nim || "").toLowerCase().includes(qq)
-        )
-      : base;
-
-    return searched
+    return base
       .slice()
       .sort((a, b) =>
         (a.namaCustomer || "").localeCompare(b.namaCustomer || "", "id", { sensitivity: "base" })
       );
-  }, [all, layananFilter, q]);
+  }, [all, layananFilter]);
+
+  const searchedCustomers = useMemo(() => {
+    const qq = q.toLowerCase();
+    if (!qq) return baseByJenis;
+
+    return baseByJenis.filter((c) =>
+      (c.namaCustomer || "").toLowerCase().includes(qq) ||
+      (c.nim || "").toLowerCase().includes(qq)
+    );
+  }, [baseByJenis, q]);
 
   // numbering
   const numberMap = useMemo(() => {
@@ -221,13 +235,13 @@ export default function CustomerDetailWithSidebar() {
 
   // apply range
   const filtered = useMemo(() => {
-    if (rangeKey === "ALL") return baseByJenis;
+    if (rangeKey === "ALL") return searchedCustomers;
     const [s, e] = rangeKey.split("-").map((n) => parseInt(n, 10));
-    return baseByJenis.filter((c) => {
+    return searchedCustomers.filter((c) => {
       const no = numberMap.get(c.id) || 0;
       return no >= s && no <= e;
     });
-  }, [baseByJenis, numberMap, rangeKey]);
+  }, [numberMap, rangeKey, searchedCustomers]);
 
   // Setelah data dan layout selesai, posisikan customer aktif di tengah daftar.
   // Dua animation frame serta ResizeObserver diperlukan karena ScrollShadow
@@ -296,6 +310,10 @@ export default function CustomerDetailWithSidebar() {
     sp.delete("jenis");
     if (layananParam && layananParam !== "ALL") sp.set("layanan", layananParam);
     else sp.delete("layanan");
+    if (rangeKey === "ALL") {
+      sp.delete("page");
+      sp.delete("limit");
+    }
     return { pathname: `/customers/${cid}`, search: `?${sp.toString()}` };
   };
   const onPick = (c: CustomerItem) => {
